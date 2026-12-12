@@ -845,4 +845,3 @@ def test_gmean_arguments(get_mats):
     gmean(X, metric="logdet", tol=10e-3)
     gmean(X, metric="riemann", init=X[0])
     gmean(X, metric="wasserstein", rank=1)
-
