@@ -129,8 +129,6 @@ def test_mean_weight_zero(kind, mean, get_mats, get_weights):
 @pytest.mark.parametrize("mean", means_weighted)
 def test_mean_weight_one(kind, mean, get_mats):
     """Setting one weight to 1 it's like passing only the mat"""
-    if mean is mean_ale:
-        pytest.skip("AJD initialization requires strictly positive weights")
     n_matrices, n_channels = 3, 3
     X = get_mats(n_matrices, n_channels, kind)
     weights = np.zeros(n_matrices)
@@ -206,6 +204,16 @@ def test_mean_convergence_path(mean, get_mats):
     n_matrices, n_channels = 3, 2
     X = get_mats(n_matrices, n_channels, "spd")
     assert mean(X, tol=0) == approx(mean(X))
+
+
+@pytest.mark.parametrize("params", [{"maxiter": 1}, {"tol": 0, "maxiter": 3}])
+def test_mean_bmp_recursion_parameters(params, get_mats):
+    """Parameters tol and maxiter only apply to the outer iteration"""
+    n_matrices, n_channels = 4, 2
+    X = get_mats(n_matrices, n_channels, "spd")
+    with pytest.warns(UserWarning, match="Convergence not reached") as record:
+        mean_bmp(X, **params)
+    assert len(record) == 1
 
 
 @pytest.mark.parametrize("kind", ["spd", "hpd"])
@@ -833,6 +841,8 @@ def test_gmean_arguments(get_mats):
     gmean(X, 0.3, metric="poweuclid", sample_weight=None)
 
     gmean(X, metric="ale", maxiter=5)
+    gmean(X, metric="cheap", init=X[0])  # as GaussianMixture does
     gmean(X, metric="logdet", tol=10e-3)
     gmean(X, metric="riemann", init=X[0])
     gmean(X, metric="wasserstein", rank=1)
+

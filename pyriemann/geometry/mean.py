@@ -83,7 +83,8 @@ def mean_ale(X, *, tol=10e-7, maxiter=50, sample_weight=None, init=None):
     n_matrices, n, _ = X.shape
     sample_weight = check_weights(sample_weight, n_matrices, like=X)
     if init is None:
-        B = ajd_pham(X, sample_weight=sample_weight)[0]
+        pos = sample_weight > 0  # AJD requires strictly positive weights
+        B = ajd_pham(X[pos], sample_weight=sample_weight[pos])[0]
     else:
         B = check_init(init, n, like=X)
 
@@ -210,9 +211,9 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None):
     X : ndarray, shape (..., n_matrices, n, n)
         Set of SPD/HPD matrices.
     tol : float, default=1e-7
-        Tolerance to stop the gradient descent.
+        Tolerance to stop the outer iteration.
     maxiter : int, default=50
-        Maximum number of iterations.
+        Maximum number of outer iterations.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
 
@@ -259,12 +260,9 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None):
             not_i = np.mod(np.arange(i, i + n_matrices - 1) + 1, n_matrices)
             Mnew[i] = geodesic_riemann(
                 M[i],
-                mean_bmp(
-                    M[not_i],
-                    sample_weight=sample_weight[not_i],
-                    tol=tol,
-                    maxiter=maxiter,
-                ),
+                # inner means use default tol and maxiter: they converge
+                # cubically, and forwarding tol makes the cost explode
+                mean_bmp(M[not_i], sample_weight=sample_weight[not_i]),
                 alpha=xp.sum(sample_weight[not_i]),
             )
 
@@ -282,7 +280,7 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None):
 
 
 @_vectorize_nd(n_axes=3)
-def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None):
+def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None, **kwargs):
     """Cheap mean of SPD/HPD matrices.
 
     Cheap mean is computed as described in [1]_ [2]_.
