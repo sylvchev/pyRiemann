@@ -185,6 +185,13 @@ v0.13.dev
   add parameter ``sample_weight`` in :func:`pyriemann.geometry.mean.mean_cheap`.
   :pr:`529` by :user:`qbarthelemy`
 
+- Correct :func:`pyriemann.geometry.covariance.cross_spectrum` when ``fmin``
+  or ``fmax`` crops the spectrum, where the first and last bins of the band
+  were not doubled like the other bins of the half-spectrum. The features of
+  :class:`pyriemann.estimation.CrossSpectra` and
+  :class:`pyriemann.estimation.CoSpectra` change at the band edges.
+  :pr:`527` by :user:`KainanP`
+  
 - Enhance :func:`pyriemann.geometry.mean.mean_wasserstein` adding parameter ``rank`` to
   compute a fixed-rank Wasserstein mean of SPSD/HPSD matrices.
   :pr:`526` by :user:`sylvchev`
