@@ -1071,11 +1071,11 @@ def _mean_wasserstein_fixed_rank(X, init, rank, tol, maxiter, sample_weight):
     xp = get_namespace(X)
 
     # inputs keep all their eigenvalues, only the mean has rank `rank`
-    Yi = _fixed_rank_factor(X, X.shape[-1])
+    Yx = _fixed_rank_factor(X, X.shape[-1])
     Y = _fixed_rank_factor(init, rank)
     for _ in range(maxiter):
         Ynew = xp.tensordot(
-            sample_weight, _closest_representative(Yi, Y), axes=([0], [0])
+            sample_weight, _closest_representative(Yx, Y), axes=([0], [0])
         )
         crit = xp.linalg.matrix_norm(Ynew - Y)
         Y = Ynew
