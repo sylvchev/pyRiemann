@@ -163,9 +163,9 @@ def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None):
     """
     xp = get_namespace(X)
     n_matrices, _, _ = X.shape
-    sample_weight = check_weights(sample_weight, n_matrices, like=X)
-    # estimators pass uniform weights when the user gives none
-    if xp.any(sample_weight != sample_weight[0]):
+    if sample_weight is not None:
+        sample_weight = check_weights(sample_weight, n_matrices, like=X)
+        if xp.any(sample_weight != sample_weight[0]):
         warnings.warn(
             "Parameter sample_weight is not supported by mean_alm and is "
             "ignored.",
