@@ -19,6 +19,19 @@ from ..optimization.positive_semidefinite import (
 )
 
 
+def _compute_crit(X1, X2=None, ord="fro"):
+    """Private function computing the stopping criterion of iterative means.
+
+    It returns the norm of ``X1``, divided by the norm of ``X2`` if given.
+    """
+    xp = get_namespace(X1)
+    n1 = xp.linalg.matrix_norm(X1, ord=ord)
+    if X2 is None:
+        return n1
+    else:
+        return n1 / xp.linalg.matrix_norm(X2, ord=ord)
+
+
 def _mean_riemann_2mats(X, sample_weight):
     """Private function for weighted Riemannian mean of 2 matrices.
 
@@ -661,7 +674,7 @@ def mean_logdet(X, *, tol=10e-5, maxiter=50, init=None, sample_weight=None):
         J = xp.tensordot(sample_weight, X_inv, axes=([0], [0]))
         Mnew = xp.linalg.solve(J, eye_n)
 
-        crit = xp.linalg.matrix_norm(Mnew - M, ord="fro")
+        crit = _compute_crit(Mnew - M)
         M = Mnew
         if crit <= tol:
             break
@@ -825,7 +838,7 @@ def mean_power(X, p, *, sample_weight=None, zeta=10e-10, maxiter=100,
         )
         K = powm(H, -phi) @ K
 
-        crit = xp.linalg.matrix_norm(H - eye_n) / sqrt_n
+        crit = _compute_crit(H - eye_n) / sqrt_n
         if crit <= zeta:
             break
     else:
@@ -974,7 +987,7 @@ def mean_riemann(X, *, tol=10e-9, maxiter=50, init=None, sample_weight=None):
         )
         M = M12 @ expm(nu * J) @ M12
 
-        crit = xp.linalg.matrix_norm(J, ord="fro")
+        crit = _compute_crit(J)
         h = nu * crit
         if h < tau:
             nu = 0.95 * nu
@@ -1057,7 +1070,7 @@ def mean_thompson(X, *, tol=1e-6, maxiter=50, init=None, sample_weight=None):
             weight_cum += sample_weight[j]
             M = geodesic_thompson(M, X[j], sample_weight[j] / weight_cum)
 
-        crit = xp.linalg.matrix_norm(M - Mold, ord="fro")
+        crit = _compute_crit(M - Mold)
         if crit <= tol:
             break
     else:
@@ -1077,7 +1090,7 @@ def _mean_wasserstein_fixed_rank(X, init, rank, tol, maxiter, sample_weight):
         Ynew = xp.tensordot(
             sample_weight, _closest_representative(Yx, Y), axes=([0], [0])
         )
-        crit = xp.linalg.matrix_norm(Ynew - Y)
+        crit = _compute_crit(Ynew - Y)
         Y = Ynew
         if crit <= tol:
             break
@@ -1187,7 +1200,7 @@ def mean_wasserstein(
         X_ts = log_map_wasserstein(X, M)
         J = xp.tensordot(sample_weight, X_ts, axes=([0], [0]))
         M = exp_map_wasserstein(J, M)
-        crit = xp.linalg.matrix_norm(J)
+        crit = _compute_crit(J)
         if crit <= tol:
             break
     else:
@@ -1381,7 +1394,7 @@ def maskedmean_riemann(X, masks, *, tol=10e-9, maxiter=100, init=None,
         M12, Mm12 = sqrtm(M), invsqrtm(M)
         M = M12 @ expm(Mm12 @ (nu * J) @ Mm12) @ M12
 
-        crit = xp.linalg.matrix_norm(J, ord="fro")
+        crit = _compute_crit(J)
         h = nu * crit
         if h < tau:
             nu = 0.95 * nu
