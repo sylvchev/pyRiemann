@@ -208,6 +208,38 @@ def test_mean_convergence_path(mean, get_mats):
     assert mean(X, tol=0) == approx(mean(X))
 
 
+@pytest.mark.parametrize(
+    "mean", [
+        pytest.param(partial(mean_ale, tol=0), id="mean_ale"),
+        pytest.param(partial(mean_alm, tol=0), id="mean_alm"),
+        pytest.param(partial(mean_bmp, tol=0), id="mean_bmp"),
+        pytest.param(partial(mean_cheap, tol=0), id="mean_cheap"),
+        pytest.param(partial(mean_logdet, tol=0), id="mean_logdet"),
+        pytest.param(partial(mean_power, p=0.3, zeta=0), id="mean_power"),
+        pytest.param(partial(mean_riemann, tol=0), id="mean_riemann"),
+        pytest.param(partial(mean_thompson, tol=0), id="mean_thompson"),
+        pytest.param(partial(mean_wasserstein, tol=0), id="mean_wasserstein"),
+        pytest.param(
+            partial(mean_wasserstein, tol=0, rank=3),
+            id="mean_wasserstein_rank",
+        ),
+        pytest.param(partial(nanmean_riemann, tol=0), id="nanmean_riemann"),
+    ]
+)
+def test_mean_callback(mean, get_mats):
+    """The callback gets, after each iteration, the mean returned there"""
+    n_matrices, n_channels, maxiter = 3, 3, 4
+    X = get_mats(n_matrices, n_channels, "spd")
+    iterates = []
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "Convergence not reached")
+        mean(X, maxiter=maxiter, callback=iterates.append)
+        expected = [mean(X, maxiter=k) for k in range(1, maxiter + 1)]
+    assert len(iterates) == maxiter
+    for M, M_k in zip(iterates, expected):
+        assert M == approx(M_k)
+
+
 @pytest.mark.parametrize("params", [{"maxiter": 1}, {"tol": 0, "maxiter": 3}])
 def test_mean_bmp_recursion_parameters(params, get_mats):
     """Parameters tol and maxiter only apply to the outer iteration"""

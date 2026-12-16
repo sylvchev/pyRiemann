@@ -29,7 +29,8 @@ def _mean_riemann_2mats(X, sample_weight):
 
 
 @_vectorize_nd(n_axes=3)
-def mean_ale(X, *, tol=10e-7, maxiter=50, sample_weight=None, init=None):
+def mean_ale(X, *, tol=10e-7, maxiter=50, sample_weight=None, init=None,
+             callback=None):
     """AJD-based log-Euclidean (ALE) mean of SPD/HPD matrices.
 
     Approximate joint diagonalization (AJD) based log-Euclidean (ALE) mean of
@@ -50,6 +51,9 @@ def mean_ale(X, *, tol=10e-7, maxiter=50, sample_weight=None, init=None):
         If None, the joint diagonalizer of input matrices is used.
 
         .. versionadded:: 0.8
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -89,12 +93,22 @@ def mean_ale(X, *, tol=10e-7, maxiter=50, sample_weight=None, init=None):
         B = check_init(init, n, like=X)
 
     eye_n = xp.eye(n, dtype=X.real.dtype, device=xpd(X))
+
+    def estimate(B):
+        J = xp.tensordot(
+            sample_weight, logm(B @ X @ ctranspose(B)), axes=([0], [0]),
+        )
+        A = xp.linalg.solve(B, eye_n)
+        return A @ expm(J) @ ctranspose(A)
+
     for _ in range(maxiter):
         J = xp.tensordot(
             sample_weight, logm(B @ X @ ctranspose(B)), axes=([0], [0]),
         )
         delta = xp.real(xp.linalg.diagonal(expm(J)))
         B = (xp.abs(delta) ** -.5)[:, None] * B
+        if callback is not None:
+            callback(estimate(B))
 
         crit = distance_riemann(eye_n, create_diagonal(delta))
         if crit <= tol:
@@ -102,16 +116,12 @@ def mean_ale(X, *, tol=10e-7, maxiter=50, sample_weight=None, init=None):
     else:
         warnings.warn("Convergence not reached", stacklevel=2)
 
-    J = xp.tensordot(
-        sample_weight, logm(B @ X @ ctranspose(B)), axes=([0], [0]),
-    )
-    A = xp.linalg.solve(B, eye_n)
-    M = A @ expm(J) @ ctranspose(A)
-    return M
+    return estimate(B)
 
 
 @_vectorize_nd(n_axes=3)
-def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None):
+def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None,
+             callback=None):
     r"""Ando-Li-Mathias (ALM) mean of SPD/HPD matrices.
 
     Ando-Li-Mathias (ALM) mean is a geometric mean computed recursively,
@@ -138,6 +148,9 @@ def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None):
 
         .. versionchanged:: 0.13
             Non-uniform weights are ignored, with a warning.
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -195,6 +208,8 @@ def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None):
             / xp.linalg.matrix_norm(M[0], ord=2)
         )
         M = Mnew
+        if callback is not None:
+            callback(xp.mean(M, axis=0))
         if crit < tol:
             break
     else:
@@ -204,7 +219,8 @@ def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None):
 
 
 @_vectorize_nd(n_axes=3)
-def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None):
+def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None,
+             callback=None):
     """Bini-Meini-Poloni (BMP) mean of SPD/HPD matrices.
 
     Bini-Meini-Poloni (BMP) mean is a geometric mean computed recursively [1]_.
@@ -219,6 +235,9 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None):
         Maximum number of outer iterations.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -274,6 +293,8 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None):
             / xp.linalg.matrix_norm(M[0], ord=2)
         )
         M = Mnew
+        if callback is not None:
+            callback(xp.mean(M, axis=0))
         if crit < tol:
             break
     else:
@@ -283,7 +304,8 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None):
 
 
 @_vectorize_nd(n_axes=3)
-def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None, **kwargs):
+def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None,
+               callback=None, **kwargs):
     """Cheap mean of SPD/HPD matrices.
 
     Cheap mean is computed as described in [1]_ [2]_.
@@ -300,6 +322,9 @@ def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None, **kwargs):
         Weights for each matrix. If None, it uses equal weights.
 
         .. versionadded:: 0.13
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -352,6 +377,8 @@ def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None, **kwargs):
             / xp.linalg.matrix_norm(M[0], ord=2)
         )
         M = Mnew
+        if callback is not None:
+            callback(xp.mean(M, axis=0))
         if crit < tol:
             break
     else:
@@ -599,7 +626,8 @@ def mean_logchol(X, sample_weight=None, **kwargs):
 
 
 @_vectorize_nd(n_axes=3)
-def mean_logdet(X, *, tol=10e-5, maxiter=50, init=None, sample_weight=None):
+def mean_logdet(X, *, tol=10e-5, maxiter=50, init=None, sample_weight=None,
+                callback=None):
     r"""Mean of SPD/HPD matrices according to the log-det metric.
 
     Log-det mean is obtained by an iterative procedure where the update is:
@@ -623,6 +651,9 @@ def mean_logdet(X, *, tol=10e-5, maxiter=50, init=None, sample_weight=None):
         If None, the weighted Euclidean mean is used.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -666,6 +697,8 @@ def mean_logdet(X, *, tol=10e-5, maxiter=50, init=None, sample_weight=None):
 
         crit = xp.linalg.matrix_norm(Mnew - M, ord="fro")
         M = Mnew
+        if callback is not None:
+            callback(M)
         if crit <= tol:
             break
     else:
@@ -724,7 +757,7 @@ def mean_logeuclid(X, sample_weight=None, **kwargs):
 
 @_vectorize_nd(n_axes=3)
 def mean_power(X, p, *, sample_weight=None, zeta=10e-10, maxiter=100,
-               init=None):
+               init=None, callback=None):
     r"""Power mean of SPD/HPD matrices.
 
     Power mean of order :math:`p` is the solution of [1]_ [2]_:
@@ -754,6 +787,9 @@ def mean_power(X, p, *, sample_weight=None, zeta=10e-10, maxiter=100,
         If None, the weighted power Euclidean mean is used.
 
         .. versionadded:: 0.7
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -801,6 +837,7 @@ def mean_power(X, p, *, sample_weight=None, zeta=10e-10, maxiter=100,
             init=init,
             tol=zeta,
             maxiter=maxiter,
+            callback=callback,
         )
     if p == -1:
         return mean_harmonic(X, sample_weight=sample_weight)
@@ -820,6 +857,11 @@ def mean_power(X, p, *, sample_weight=None, zeta=10e-10, maxiter=100,
         K = sqrtm(G)
 
     eye_n, sqrt_n = xp.eye(n, dtype=X.dtype, device=xpd(X)), np.sqrt(n)
+
+    def estimate(K):
+        M = ctranspose(K) @ K
+        return xp.linalg.solve(M, eye_n) if p > 0 else M
+
     for _ in range(maxiter):
         H = xp.tensordot(
             sample_weight,
@@ -827,6 +869,8 @@ def mean_power(X, p, *, sample_weight=None, zeta=10e-10, maxiter=100,
             axes=([0], [0]),
         )
         K = powm(H, -phi) @ K
+        if callback is not None:
+            callback(estimate(K))
 
         crit = xp.linalg.matrix_norm(H - eye_n) / sqrt_n
         if crit <= zeta:
@@ -834,11 +878,7 @@ def mean_power(X, p, *, sample_weight=None, zeta=10e-10, maxiter=100,
     else:
         warnings.warn("Convergence not reached", stacklevel=2)
 
-    M = ctranspose(K) @ K
-    if p > 0:
-        M = xp.linalg.solve(M, eye_n)
-
-    return M
+    return estimate(K)
 
 
 def mean_poweuclid(X, p, *, sample_weight=None, **kwargs):
@@ -898,7 +938,8 @@ def mean_poweuclid(X, p, *, sample_weight=None, **kwargs):
 
 
 @_vectorize_nd(n_axes=3)
-def mean_riemann(X, *, tol=10e-9, maxiter=50, init=None, sample_weight=None):
+def mean_riemann(X, *, tol=10e-9, maxiter=50, init=None, sample_weight=None,
+                 callback=None):
     r"""Mean of SPD/HPD matrices according to the Riemannian metric.
 
     The affine-invariant Riemannian mean minimizes the sum of squared
@@ -926,6 +967,9 @@ def mean_riemann(X, *, tol=10e-9, maxiter=50, init=None, sample_weight=None):
         If None, the weighted Euclidean mean is used.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -976,6 +1020,8 @@ def mean_riemann(X, *, tol=10e-9, maxiter=50, init=None, sample_weight=None):
             sample_weight, logm(Mm12 @ X @ Mm12), axes=([0], [0]),
         )
         M = M12 @ expm(nu * J) @ M12
+        if callback is not None:
+            callback(M)
 
         crit = xp.linalg.matrix_norm(J, ord="fro")
         h = nu * crit
@@ -993,7 +1039,8 @@ def mean_riemann(X, *, tol=10e-9, maxiter=50, init=None, sample_weight=None):
 
 
 @_vectorize_nd(n_axes=3)
-def mean_thompson(X, *, tol=1e-6, maxiter=50, init=None, sample_weight=None):
+def mean_thompson(X, *, tol=1e-6, maxiter=50, init=None, sample_weight=None,
+                  callback=None):
     r"""Mean of SPD/HPD matrices according to the Thompson metric.
 
     The Thompson mean of SPD/HPD matrices is the inductive mean described
@@ -1019,6 +1066,9 @@ def mean_thompson(X, *, tol=1e-6, maxiter=50, init=None, sample_weight=None):
         If None, the weighted Euclidean mean is used.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -1059,6 +1109,8 @@ def mean_thompson(X, *, tol=1e-6, maxiter=50, init=None, sample_weight=None):
         for j in range(n_matrices):
             weight_cum += sample_weight[j]
             M = geodesic_thompson(M, X[j], sample_weight[j] / weight_cum)
+        if callback is not None:
+            callback(M)
 
         crit = xp.linalg.matrix_norm(M - Mold, ord="fro")
         if crit <= tol:
@@ -1069,7 +1121,8 @@ def mean_thompson(X, *, tol=1e-6, maxiter=50, init=None, sample_weight=None):
     return M
 
 
-def _mean_wasserstein_fixed_rank(X, init, rank, tol, maxiter, sample_weight):
+def _mean_wasserstein_fixed_rank(X, init, rank, tol, maxiter, sample_weight,
+                                 callback):
     """Fixed-rank Wasserstein mean."""
     xp = get_namespace(X)
 
@@ -1082,6 +1135,8 @@ def _mean_wasserstein_fixed_rank(X, init, rank, tol, maxiter, sample_weight):
         )
         crit = xp.linalg.matrix_norm(Ynew - Y)
         Y = Ynew
+        if callback is not None:
+            callback(Y @ ctranspose(Y))
         if crit <= tol:
             break
     else:
@@ -1092,7 +1147,8 @@ def _mean_wasserstein_fixed_rank(X, init, rank, tol, maxiter, sample_weight):
 
 @_vectorize_nd(n_axes=3)
 def mean_wasserstein(
-    X, tol=10e-9, maxiter=50, init=None, sample_weight=None, rank=None
+    X, tol=10e-9, maxiter=50, init=None, sample_weight=None, rank=None,
+    callback=None,
 ):
     r"""Mean of SPSD/HPSD matrices according to the Wasserstein metric.
 
@@ -1132,6 +1188,9 @@ def mean_wasserstein(
         common kernel, as covariance matrices of EEG with average reference.
 
         .. versionadded:: 0.13
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -1183,13 +1242,15 @@ def mean_wasserstein(
 
     if rank is not None:
         return _mean_wasserstein_fixed_rank(
-            X, M, rank, tol, maxiter, sample_weight
+            X, M, rank, tol, maxiter, sample_weight, callback
         )
 
     for _ in range(maxiter):
         X_ts = log_map_wasserstein(X, M)
         J = xp.tensordot(sample_weight, X_ts, axes=([0], [0]))
         M = exp_map_wasserstein(J, M)
+        if callback is not None:
+            callback(M)
         crit = xp.linalg.matrix_norm(J)
         if crit <= tol:
             break
@@ -1308,7 +1369,7 @@ def _get_masks_from_nan(X):
 
 @_vectorize_nd(n_axes=3)
 def maskedmean_riemann(X, masks, *, tol=10e-9, maxiter=1000, init=None,
-                       sample_weight=None):
+                       sample_weight=None, callback=None):
     r"""Masked Riemannian mean of SPD/HPD matrices.
 
     Given masks defined as semi-orthogonal matrices :math:`\mathbf{U}_i`,
@@ -1344,6 +1405,9 @@ def maskedmean_riemann(X, masks, *, tol=10e-9, maxiter=1000, init=None,
         If None, the Identity is used.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -1437,6 +1501,8 @@ def maskedmean_riemann(X, masks, *, tol=10e-9, maxiter=1000, init=None,
         else:
             break  # no decrease at numerical precision
         M, logs, cost = Mnew, logs_new, cost_new
+        if callback is not None:
+            callback(M)
 
     if crit > tol:
         warnings.warn("Convergence not reached", stacklevel=2)
@@ -1446,7 +1512,7 @@ def maskedmean_riemann(X, masks, *, tol=10e-9, maxiter=1000, init=None,
 
 @_vectorize_nd(n_axes=3)
 def nanmean_riemann(X, tol=10e-9, maxiter=1000, init=None,
-                    sample_weight=None):
+                    sample_weight=None, callback=None):
     """Riemannian NaN-mean of SPD/HPD matrices.
 
     The Riemannian NaN-mean is the masked Riemannian mean applied to SPD/HPD
@@ -1466,6 +1532,9 @@ def nanmean_riemann(X, tol=10e-9, maxiter=1000, init=None,
         is used.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
+    callback : None | callable, default=None
+        Function called after each iteration with the current estimate,
+        the mean returned if the iteration stopped there.
 
     Returns
     -------
@@ -1513,5 +1582,6 @@ def nanmean_riemann(X, tol=10e-9, maxiter=1000, init=None,
         maxiter=maxiter,
         init=init,
         sample_weight=sample_weight,
+        callback=callback,
     )
     return M
