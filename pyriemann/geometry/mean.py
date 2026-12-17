@@ -150,7 +150,10 @@ def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None,
             Non-uniform weights are ignored, with a warning.
     callback : None | callable, default=None
         Function called after each iteration with the current estimate,
-        the mean returned if the iteration stopped there.
+        the mean returned if the iteration stopped there, and the keyword
+        argument ``iterates``, ndarray of shape (n_matrices, n_channels,
+        n_channels): the current iterates, one per input matrix, whose
+        arithmetic mean is the estimate.
 
     Returns
     -------
@@ -209,7 +212,7 @@ def mean_alm(X, *, tol=1e-14, maxiter=100, sample_weight=None,
         )
         M = Mnew
         if callback is not None:
-            callback(xp.mean(M, axis=0))
+            callback(xp.mean(M, axis=0), iterates=M)
         if crit < tol:
             break
     else:
@@ -237,7 +240,10 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None,
         Weights for each matrix. If None, it uses equal weights.
     callback : None | callable, default=None
         Function called after each iteration with the current estimate,
-        the mean returned if the iteration stopped there.
+        the mean returned if the iteration stopped there, and the keyword
+        argument ``iterates``, ndarray of shape (n_matrices, n_channels,
+        n_channels): the current iterates, one per input matrix, whose
+        arithmetic mean is the estimate.
 
     Returns
     -------
@@ -294,7 +300,7 @@ def mean_bmp(X, *, tol=1e-7, maxiter=50, sample_weight=None,
         )
         M = Mnew
         if callback is not None:
-            callback(xp.mean(M, axis=0))
+            callback(xp.mean(M, axis=0), iterates=M)
         if crit < tol:
             break
     else:
@@ -324,7 +330,10 @@ def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None,
         .. versionadded:: 0.13
     callback : None | callable, default=None
         Function called after each iteration with the current estimate,
-        the mean returned if the iteration stopped there.
+        the mean returned if the iteration stopped there, and the keyword
+        argument ``iterates``, ndarray of shape (n_matrices, n_channels,
+        n_channels): the current iterates, one per input matrix, whose
+        arithmetic mean is the estimate.
 
     Returns
     -------
@@ -378,7 +387,7 @@ def mean_cheap(X, *, tol=1e-7, maxiter=50, sample_weight=None,
         )
         M = Mnew
         if callback is not None:
-            callback(xp.mean(M, axis=0))
+            callback(xp.mean(M, axis=0), iterates=M)
         if crit < tol:
             break
     else:

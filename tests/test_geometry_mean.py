@@ -233,11 +233,39 @@ def test_mean_callback(mean, get_mats):
     iterates = []
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Convergence not reached")
-        mean(X, maxiter=maxiter, callback=iterates.append)
+        mean(
+            X,
+            maxiter=maxiter,
+            callback=lambda M, **kwargs: iterates.append(M),
+        )
         expected = [mean(X, maxiter=k) for k in range(1, maxiter + 1)]
     assert len(iterates) == maxiter
     for M, M_k in zip(iterates, expected):
         assert M == approx(M_k)
+
+
+@pytest.mark.parametrize("mean", [mean_alm, mean_bmp, mean_cheap])
+def test_mean_callback_iterates(mean, get_mats):
+    """ALM, BMP and cheap also pass their iterates, one matrix per input,
+    whose arithmetic mean is the estimate"""
+    n_matrices, n_channels, maxiter = 3, 3, 4
+    X = get_mats(n_matrices, n_channels, "spd")
+    calls = []
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "Convergence not reached")
+        mean(
+            X,
+            tol=0,
+            maxiter=maxiter,
+            callback=lambda M, iterates: calls.append((M, iterates)),
+        )
+    xp = get_namespace(X)
+    assert len(calls) == maxiter
+    for M, iterates in calls:
+        assert iterates.shape == X.shape
+        assert xp.mean(iterates, axis=0) == approx(M)
+    # each call gets the iterates of its own iteration
+    assert float(xp.max(xp.abs(calls[1][1] - calls[0][1]))) > 0
 
 
 @pytest.mark.parametrize("params", [{"maxiter": 1}, {"tol": 0, "maxiter": 3}])
