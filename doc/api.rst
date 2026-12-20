@@ -842,6 +842,9 @@ Base
     powm
     sqrtm
     nearest_sym_pos_def
+    nearest_sym_pos_semi_def
+    nearest_sym_pos_def_mineig
+    nearest_sym_pos_def_cond
     ddexpm
     ddlogm
 

@@ -18,6 +18,10 @@ from pyriemann.geometry.base import (
     powm,
     sqrtm,
     nearest_sym_pos_def,
+    nearest_sym_pos_semi_def,
+    nearest_sym_pos_def_mineig,
+    nearest_sym_pos_def_cond,
+    _symmetrize,
     _first_divided_difference,
     ddexpm,
     ddlogm,
@@ -125,6 +129,13 @@ def test_funm_error():
     pytest.param(partial(powm, alpha=0.2), id="powm"),
     sqrtm,
     nearest_sym_pos_def,
+    nearest_sym_pos_semi_def,
+    pytest.param(
+        partial(nearest_sym_pos_def_mineig, min_eig=1e-3), id="mineig"
+    ),
+    pytest.param(
+        partial(nearest_sym_pos_def_cond, max_cond=1e3), id="cond"
+    ),
 ])
 def test_funm_broadcasting(funm, get_mats):
     n_dim5, n_dim4, n_matrices, n_channels = 2, 6, 5, 3
@@ -232,6 +243,225 @@ def test_nearest_sym_pos_def(get_mats):
 
     X = get_mats([4, 3, n_matrices], n_channels, "spd")
     nearest_sym_pos_def(X)
+
+
+def _inner(A, B):
+    """Frobenius inner product of (..., n, n) matrices"""
+    xp = get_namespace(A, B)
+    return xp.real(xp.sum(xp.conj(A) * B, axis=(-2, -1)))
+
+
+def _min_eigvals(X):
+    xp = get_namespace(X)
+    return xp.linalg.eigvalsh(_symmetrize(X))[..., 0]
+
+
+def _indefinite_mats(get_mats, n_matrices, n_dim, kind):
+    """Indefinite matrices with known eigenvalues [-0.5, 0.2, 1, 3, 10]"""
+    V = get_mats(n_matrices, n_dim, "orth" if kind == "sym" else "unit")
+    xp = get_namespace(V)
+    evals = xp.asarray(
+        [-0.5, 0.2, 1., 3., 10.][:n_dim], dtype=xp.float64, device=device(V)
+    )
+    return V @ (evals[:, None] * ctranspose(V)), evals
+
+
+@pytest.mark.parametrize("kind", ["sym", "herm", "real"])
+def test_nearest_sym_pos_semi_def(get_mats, kind):
+    """Optimality certificate of Higham's projection onto SPSD/HPSD"""
+    n_matrices = 5
+    X = get_mats(n_matrices, n_channels, kind)
+    xp = get_namespace(X)
+    H = _symmetrize(X)
+    P = nearest_sym_pos_semi_def(X)
+    assert P.shape == X.shape
+    assert is_hermitian(P)
+
+    tol = 1e-10
+    assert bool(xp.all(_min_eigvals(P) >= -tol))
+    assert bool(xp.all(_min_eigvals(P - H) >= -tol))
+    assert_array_almost_equal(
+        _inner(P, P - H), xp.zeros(n_matrices, dtype=xp.float64), decimal=10
+    )
+
+    # polar formula of Higham (1988): P = (H + (H^2)^{1/2}) / 2
+    HH = _symmetrize(H @ ctranspose(H))
+    assert_array_almost_equal(P, (H + sqrtm(HH, min=0)) / 2, decimal=8)
+
+    # distance: negative eigenvalues of H, plus the skew part
+    evals = xp.linalg.eigvalsh(H)
+    dist2 = xp.sum(xp.clip(evals, None, 0)**2, axis=-1) \
+        + xp.real(xp.sum(xp.abs(X - H)**2, axis=(-2, -1)))
+    assert_array_almost_equal(
+        xp.real(xp.sum(xp.abs(X - P)**2, axis=(-2, -1))), dist2, decimal=10
+    )
+
+    # idempotence
+    assert_array_almost_equal(nearest_sym_pos_semi_def(P), P, decimal=10)
+
+
+@pytest.mark.parametrize("kind", ["spd", "hpd", "spsd", "hpsd"])
+def test_nearest_sym_pos_semi_def_psd_input(get_mats, kind):
+    """SPSD/HPSD inputs are left unchanged"""
+    X = get_mats(5, n_channels, kind)
+    assert_array_almost_equal(nearest_sym_pos_semi_def(X), X, decimal=10)
+
+
+@pytest.mark.parametrize("kind", ["sym", "herm", "real"])
+@pytest.mark.parametrize("min_eig", [1e-3, 0.5])
+def test_nearest_sym_pos_def_mineig(get_mats, kind, min_eig):
+    """Optimality certificate of the projection onto {P >= delta I}"""
+    n_matrices = 5
+    X = get_mats(n_matrices, n_channels, kind)
+    xp = get_namespace(X)
+    H = _symmetrize(X)
+    P = nearest_sym_pos_def_mineig(X, min_eig)
+    assert P.shape == X.shape
+    assert is_hermitian(P)
+    assert is_pos_def(P)
+
+    tol = 1e-10
+    eye = xp.eye(n_channels, dtype=X.dtype, device=device(X))
+    assert bool(xp.all(_min_eigvals(P) >= min_eig - tol))
+    assert bool(xp.all(_min_eigvals(P - H) >= -tol))
+    assert_array_almost_equal(
+        _inner(P - min_eig * eye, P - H),
+        xp.zeros(n_matrices, dtype=xp.float64),
+        decimal=10,
+    )
+
+    # translation of the SPSD projection
+    assert_array_almost_equal(
+        P, nearest_sym_pos_semi_def(H - min_eig * eye) + min_eig * eye,
+        decimal=10,
+    )
+
+    # idempotence
+    assert_array_almost_equal(
+        nearest_sym_pos_def_mineig(P, min_eig), P, decimal=10
+    )
+
+
+@pytest.mark.parametrize("kind", ["sym", "herm"])
+def test_nearest_sym_pos_def_mineig_cref(get_mats, kind):
+    """Projection in the affine-invariant norm at a reference matrix"""
+    n_matrices, min_eig = 5, 0.1
+    X = get_mats(n_matrices, n_channels, kind)
+    xp = get_namespace(X)
+    Cref = get_mats(1, n_channels, "spd" if kind == "sym" else "hpd")[0]
+    M = get_mats(1, n_channels, "inv" if kind == "sym" else "cinv")[0]
+    P = nearest_sym_pos_def_mineig(X, min_eig, Cref=Cref)
+    assert P.shape == X.shape
+    assert is_hermitian(P)
+
+    # generalized eigenvalues of (P, Cref) are greater than min_eig
+    Crefs = xp.broadcast_to(Cref, P.shape)
+    assert bool(xp.all(_eigvalsh(P, Crefs)[..., 0] >= min_eig - 1e-10))
+
+    # identity reference gives the Frobenius projection
+    eye = xp.eye(n_channels, dtype=X.dtype, device=device(X))
+    assert_array_almost_equal(
+        nearest_sym_pos_def_mineig(X, min_eig, Cref=eye),
+        nearest_sym_pos_def_mineig(X, min_eig),
+        decimal=10,
+    )
+
+    # equivariance to congruence
+    MXM = M @ X @ ctranspose(M)
+    MCM = M @ Cref @ ctranspose(M)
+    assert_array_almost_equal(
+        nearest_sym_pos_def_mineig(MXM, min_eig, Cref=MCM),
+        M @ P @ ctranspose(M),
+        decimal=8,
+    )
+
+    # scaling the reference scales the bound
+    assert_array_almost_equal(
+        nearest_sym_pos_def_mineig(X, min_eig, Cref=2 * Cref),
+        nearest_sym_pos_def_mineig(X, 2 * min_eig, Cref=Cref),
+        decimal=8,
+    )
+
+
+@pytest.mark.parametrize("kind", ["sym", "herm"])
+@pytest.mark.parametrize("max_cond", [1., 10., 1e3])
+def test_nearest_sym_pos_def_cond(get_mats, kind, max_cond):
+    """Projection onto the cone {P >= 0, cond(P) <= max_cond}"""
+    n_matrices, n_dim = 4, 5
+    X, evals = _indefinite_mats(get_mats, n_matrices, n_dim, kind)
+    xp = get_namespace(X)
+    P = nearest_sym_pos_def_cond(X, max_cond)
+    assert P.shape == X.shape
+    assert is_hermitian(P)
+    assert is_pos_def(P)
+
+    ev = xp.linalg.eigvalsh(P)
+    assert bool(xp.all(ev[..., -1] <= max_cond * ev[..., 0] * (1 + 1e-10)))
+
+    # positive homogeneity
+    assert_array_almost_equal(
+        nearest_sym_pos_def_cond(3.7 * X, max_cond), 3.7 * P, decimal=8
+    )
+
+    # idempotence
+    assert_array_almost_equal(
+        nearest_sym_pos_def_cond(P, max_cond), P, decimal=8
+    )
+
+    # unit condition number gives the scaled identity of mean eigenvalue
+    if max_cond == 1:
+        eye = xp.eye(n_dim, dtype=X.dtype, device=device(X))
+        assert_array_almost_equal(
+            P, xp.mean(evals) * xp.broadcast_to(eye, P.shape), decimal=10
+        )
+
+
+@pytest.mark.numpy_only
+@pytest.mark.parametrize("max_cond", [1., 2., 10., 1e3])
+def test_nearest_sym_pos_def_cond_optimality(get_mats, max_cond):
+    """Compare to a direct numerical minimization over the lower bound"""
+    from scipy.optimize import minimize_scalar
+
+    X, evals = _indefinite_mats(get_mats, 1, 5, "sym")
+    P = nearest_sym_pos_def_cond(X, max_cond)
+    dist2 = np.sum((X - P)**2)
+
+    def g(mu):
+        lo, hi = mu, max_cond * mu
+        return np.sum(np.clip(lo - evals, 0, None)**2
+                      + np.clip(evals - hi, 0, None)**2)
+
+    res = minimize_scalar(g, bounds=(0, np.max(evals)), method="bounded",
+                          options={"xatol": 1e-12})
+    grid = np.linspace(0, np.max(evals), 200001)
+    assert dist2 <= res.fun + 1e-9
+    assert dist2 <= min(g(mu) for mu in grid) + 1e-9
+
+
+@pytest.mark.parametrize("kind", ["spd", "hpd"])
+def test_nearest_sym_pos_def_cond_feasible(get_mats, kind):
+    """Matrices already satisfying the bound are left unchanged"""
+    X = get_mats(5, n_channels, kind)
+    xp = get_namespace(X)
+    ev = xp.linalg.eigvalsh(X)
+    max_cond = float(xp.max(ev[..., -1] / ev[..., 0])) * 1.01
+    assert_array_almost_equal(
+        nearest_sym_pos_def_cond(X, max_cond), X, decimal=8
+    )
+
+
+def test_nearest_sym_pos_def_errors(get_mats):
+    X = get_mats(3, n_channels, "spd")
+    with pytest.raises(ValueError):
+        nearest_sym_pos_def_mineig(X, 0)
+    with pytest.raises(ValueError):
+        nearest_sym_pos_def_mineig(X, -1e-3)
+    with pytest.raises(ValueError):
+        nearest_sym_pos_def_cond(X, 0.5)
+    with pytest.raises(ValueError):
+        nearest_sym_pos_def_cond(-X, 10)
+    with pytest.raises(ValueError):
+        nearest_sym_pos_semi_def(X[..., :2])
 
 
 @pytest.mark.parametrize("kind", ["spd", "hpd"])

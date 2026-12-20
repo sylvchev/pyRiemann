@@ -10,6 +10,14 @@ A catalog of new features, improvements, and bug-fixes in each release.
 v0.13.dev
 ---------
 
+- Add :func:`pyriemann.geometry.base.nearest_sym_pos_semi_def`, the exact
+  Frobenius projection onto SPSD/HPSD matrices, and two well-posed nearest
+  SPD/HPD projections: :func:`pyriemann.geometry.base.nearest_sym_pos_def_mineig`,
+  with a lower bound on eigenvalues (optionally relative to a reference
+  matrix), and :func:`pyriemann.geometry.base.nearest_sym_pos_def_cond`,
+  with an upper bound on condition number.
+  :pr:`XXX` by :user:`sylvchev`
+
 - Correct medians for identical matrices.
   :pr:`507` by :user:`ktz03`
 

@@ -383,6 +383,12 @@ def nearest_sym_pos_def(X, reg=1e-6):
     P : ndarray, shape (..., n, n)
         Nearest SPD matrices.
 
+    See Also
+    --------
+    nearest_sym_pos_semi_def
+    nearest_sym_pos_def_mineig
+    nearest_sym_pos_def_cond
+
     Notes
     -----
     .. versionadded:: 0.4
@@ -437,6 +443,307 @@ def nearest_sym_pos_def(X, reg=1e-6):
         P = xp.where(needs_reg[..., None, None], P_reg, P)
 
     return P
+
+
+def _check_finite_square(X):
+    """Check that X contains finite square matrices."""
+    xp = get_namespace(X)
+    if not hasattr(X, "ndim") or X.ndim < 2:
+        raise ValueError("Input must be at least a 2D ndarray")
+    if X.shape[-2] != X.shape[-1]:
+        raise ValueError("Input must contain square matrices")
+    if not bool(xp.all(xp.isfinite(X))):
+        raise ValueError("Input must contain finite values")
+
+
+def nearest_sym_pos_semi_def(X):
+    r"""Nearest SPSD/HPSD matrices in Frobenius norm.
+
+    For square matrices :math:`\mathbf{X}`, let
+    :math:`\mathbf{H} = (\mathbf{X} + \mathbf{X}^H) / 2 =
+    \mathbf{V} \mathbf{\Lambda} \mathbf{V}^H` be their symmetric/Hermitian
+    parts. The nearest SPSD/HPSD matrices in Frobenius norm exist, are unique
+    and are given by [1]_:
+
+    .. math::
+        \mathbf{P} = \mathbf{V} \max(\mathbf{\Lambda}, 0) \mathbf{V}^H
+
+    The skew-symmetric/skew-Hermitian part of :math:`\mathbf{X}` is
+    orthogonal to every symmetric/Hermitian matrix, so it only adds a
+    constant to the distance:
+    :math:`\| \mathbf{X} - \mathbf{P} \|_F^2 =
+    \sum_{\lambda_i < 0} \lambda_i^2 + \| \mathbf{X} - \mathbf{H} \|_F^2`.
+    For symmetric/Hermitian inputs, :math:`\mathbf{P}` is also a nearest
+    SPSD/HPSD matrix in every unitarily invariant norm [2]_.
+
+    The solution is characterized by
+    :math:`\mathbf{P} \succeq 0`, :math:`\mathbf{P} - \mathbf{H} \succeq 0`
+    and :math:`\langle \mathbf{P}, \mathbf{P} - \mathbf{H} \rangle_F = 0`.
+
+    Parameters
+    ----------
+    X : ndarray, shape (..., n, n)
+        Square matrices.
+
+    Returns
+    -------
+    P : ndarray, shape (..., n, n)
+        Nearest SPSD/HPSD matrices.
+
+    See Also
+    --------
+    nearest_sym_pos_def_mineig
+    nearest_sym_pos_def_cond
+
+    Notes
+    -----
+    .. versionadded:: 0.13
+
+    The nearest SPD/HPD matrix does not exist when :math:`\mathbf{H}` has
+    non-positive eigenvalues, because the set of SPD/HPD matrices is open:
+    its infimum distance is reached only by :math:`\mathbf{P}`, which is
+    singular. Use :func:`nearest_sym_pos_def_mineig` or
+    :func:`nearest_sym_pos_def_cond` to get SPD/HPD matrices.
+
+    References
+    ----------
+    .. [1] `Computing a nearest symmetric positive semidefinite matrix
+        <https://doi.org/10.1016/0024-3795(88)90223-6>`_
+        N.J. Higham. Linear Algebra and its Applications, 103, 1988
+    .. [2] `Approximation by positive operators
+        <https://doi.org/10.1016/0024-3795(92)90001-Q>`_
+        R. Bhatia and F. Kittaneh. Linear Algebra and its Applications, 161,
+        1992
+    """
+    xp = get_namespace(X)
+    _check_finite_square(X)
+    P = _matrix_operator(_symmetrize(X), lambda x: xp.clip(x, 0, None))
+    return _symmetrize(P)
+
+
+def nearest_sym_pos_def_mineig(X, min_eig, Cref=None):
+    r"""Nearest SPD/HPD matrices with a lower bound on eigenvalues.
+
+    The nearest SPD/HPD matrix of a matrix with non-positive eigenvalues does
+    not exist, because the set of SPD/HPD matrices is open. This function
+    solves a well-posed version: the projection, in Frobenius norm, onto the
+    closed convex set of matrices whose eigenvalues are greater than or equal
+    to :math:`\delta > 0`. With
+    :math:`\mathbf{H} = (\mathbf{X} + \mathbf{X}^H) / 2 =
+    \mathbf{V} \mathbf{\Lambda} \mathbf{V}^H`, the unique solution is:
+
+    .. math::
+        \mathbf{P} = \mathbf{V} \max(\mathbf{\Lambda}, \delta) \mathbf{V}^H
+
+    With reference SPD/HPD matrices :math:`\mathbf{C}_\text{ref}`, it solves:
+
+    .. math::
+        \min_{\mathbf{P} \succeq \delta \mathbf{C}_\text{ref}}
+        \| \mathbf{C}_\text{ref}^{-1/2} (\mathbf{X} - \mathbf{P})
+        \mathbf{C}_\text{ref}^{-1/2} \|_F
+
+    where the norm is the affine-invariant norm of tangent vectors at
+    :math:`\mathbf{C}_\text{ref}`. The solution is obtained by whitening with
+    :math:`\mathbf{C}_\text{ref}`, flooring eigenvalues at :math:`\delta`, and
+    unwhitening. Then :math:`\delta` is dimensionless, and the projection is
+    equivariant to congruence: replacing :math:`\mathbf{X}` and
+    :math:`\mathbf{C}_\text{ref}` by :math:`\mathbf{M} \mathbf{X}
+    \mathbf{M}^H` and :math:`\mathbf{M} \mathbf{C}_\text{ref} \mathbf{M}^H`
+    gives :math:`\mathbf{M} \mathbf{P} \mathbf{M}^H`, for any invertible
+    :math:`\mathbf{M}`.
+
+    Parameters
+    ----------
+    X : ndarray, shape (..., n, n)
+        Square matrices.
+    min_eig : float
+        Lower bound :math:`\delta > 0` on eigenvalues, or on generalized
+        eigenvalues with respect to ``Cref``. Without ``Cref``, it has the
+        units of ``X``: choose it relative to the scale of the data.
+    Cref : None | ndarray, shape (..., n, n), default=None
+        Reference SPD/HPD matrices. If None, identity is used.
+
+    Returns
+    -------
+    P : ndarray, shape (..., n, n)
+        SPD/HPD matrices, with eigenvalues greater than or equal to
+        ``min_eig``.
+
+    See Also
+    --------
+    nearest_sym_pos_semi_def
+    nearest_sym_pos_def_cond
+
+    Notes
+    -----
+    .. versionadded:: 0.13
+
+    The solution is characterized by
+    :math:`\mathbf{P} \succeq \delta \mathbf{I}`,
+    :math:`\mathbf{P} - \mathbf{H} \succeq 0` and
+    :math:`\langle \mathbf{P} - \delta \mathbf{I}, \mathbf{P} - \mathbf{H}
+    \rangle_F = 0`. The map is 1-Lipschitz in Frobenius norm. The weighted
+    version is the :math:`W`-norm projection of [1]_ with
+    :math:`W = \mathbf{C}_\text{ref}^{-1}`.
+
+    References
+    ----------
+    .. [1] `Computing the nearest correlation matrix - a problem from finance
+        <https://doi.org/10.1093/imanum/22.3.329>`_
+        N.J. Higham. IMA Journal of Numerical Analysis, 22(3), 2002
+    """
+    xp = get_namespace(X)
+    _check_finite_square(X)
+    if not min_eig > 0:
+        raise ValueError(
+            f"Parameter min_eig must be strictly positive (Got {min_eig})"
+        )
+
+    def floor(eigvals):
+        return xp.clip(eigvals, min_eig, None)
+
+    H = _symmetrize(X)
+    if Cref is None:
+        return _symmetrize(_matrix_operator(H, floor))
+
+    Cref_sqrt, Cref_isqrt = sqrtm(Cref), invsqrtm(Cref)
+    Ht = _symmetrize(Cref_isqrt @ H @ Cref_isqrt)
+    Pt = _matrix_operator(Ht, floor)
+    return _symmetrize(Cref_sqrt @ Pt @ Cref_sqrt)
+
+
+def _cond_lower_bound(eigvals, max_cond):
+    r"""Optimal lower bound for the condition-number-constrained projection.
+
+    Minimize, over :math:`\mu \geq 0`, the convex piecewise-quadratic function
+
+    .. math::
+        g(\mu) = \sum_i \max(\mu - \lambda_i, 0)^2
+        + \max(\lambda_i - \kappa \mu, 0)^2
+
+    exactly: on each piece between consecutive breakpoints
+    :math:`\{0, \lambda_i, \lambda_i / \kappa\}`, :math:`g` is quadratic with
+    a closed-form minimizer, and the global minimizer is the best of the
+    pieces' minimizers.
+
+    Parameters
+    ----------
+    eigvals : ndarray, shape (..., n)
+        Eigenvalues.
+    max_cond : float
+        Upper bound :math:`\kappa \geq 1` on the condition number.
+
+    Returns
+    -------
+    mu : ndarray, shape (...,)
+        Optimal lower bounds :math:`\mu^*`.
+    """
+    xp = get_namespace(eigvals)
+    k = max_cond
+    zero = xp.zeros_like(eigvals[..., :1])
+    bps = xp.sort(xp.concat(
+        [zero, xp.clip(eigvals, 0, None), xp.clip(eigvals / k, 0, None)],
+        axis=-1,
+    ), axis=-1)
+    left, right = bps[..., :-1], bps[..., 1:]
+    mid = (left + right) / 2
+
+    lam = eigvals[..., None, :]
+    zeros = xp.zeros_like(lam)
+    low = lam < mid[..., None]
+    upp = lam > k * mid[..., None]
+    num = xp.sum(xp.where(low, lam, zeros), axis=-1) \
+        + k * xp.sum(xp.where(upp, lam, zeros), axis=-1)
+    den = xp.sum(xp.astype(low, eigvals.dtype), axis=-1) \
+        + k**2 * xp.sum(xp.astype(upp, eigvals.dtype), axis=-1)
+    has_den = den > 0
+    stat = xp.where(has_den, num / xp.where(has_den, den, 1.), mid)
+    cand = xp.minimum(xp.maximum(stat, left), right)
+
+    c = cand[..., None]
+    g = xp.sum(
+        xp.clip(c - lam, 0, None)**2 + xp.clip(lam - k * c, 0, None)**2,
+        axis=-1,
+    )
+    idx = xp.argmin(g, axis=-1)
+    onehot = xp.arange(g.shape[-1], device=xpd(g)) == idx[..., None]
+    return xp.sum(xp.where(onehot, cand, xp.zeros_like(cand)), axis=-1)
+
+
+def nearest_sym_pos_def_cond(X, max_cond):
+    r"""Nearest SPD/HPD matrices with an upper bound on condition number.
+
+    Projection, in Frobenius norm, onto the closed convex cone of SPSD/HPSD
+    matrices :math:`\mathbf{P}` such that
+    :math:`\lambda_{\max}(\mathbf{P}) \leq \kappa \lambda_{\min}(\mathbf{P})`
+    [1]_. With :math:`\mathbf{H} = (\mathbf{X} + \mathbf{X}^H) / 2 =
+    \mathbf{V} \mathbf{\Lambda} \mathbf{V}^H`, the solution is:
+
+    .. math::
+        \mathbf{P} = \mathbf{V}
+        \min(\max(\mathbf{\Lambda}, \mu^*), \kappa \mu^*) \mathbf{V}^H
+
+    where :math:`\mu^*` minimizes the convex piecewise-quadratic function
+    :math:`\mu \mapsto \sum_i \operatorname{dist}(\lambda_i,
+    [\mu, \kappa \mu])^2` over :math:`\mu \geq 0`, computed exactly.
+    Since the constraint set is a cone, the projection is positively
+    homogeneous: it does not depend on the units of ``X``.
+
+    Parameters
+    ----------
+    X : ndarray, shape (..., n, n)
+        Square matrices.
+    max_cond : float
+        Upper bound :math:`\kappa \geq 1` on the condition number.
+
+    Returns
+    -------
+    P : ndarray, shape (..., n, n)
+        SPD/HPD matrices, with condition number lower than or equal to
+        ``max_cond``.
+
+    Raises
+    ------
+    ValueError
+        If the projection of a matrix is the null matrix, which happens when
+        :math:`\kappa \sum_{\lambda_i > 0} \lambda_i \leq
+        \sum_{\lambda_i < 0} |\lambda_i|`.
+
+    See Also
+    --------
+    nearest_sym_pos_semi_def
+    nearest_sym_pos_def_mineig
+
+    Notes
+    -----
+    .. versionadded:: 0.13
+
+    References
+    ----------
+    .. [1] `Positive definite matrix approximation with condition number
+        constraint
+        <https://doi.org/10.1007/s11590-013-0632-7>`_
+        M. Tanaka and K. Nakata. Optimization Letters, 8, 2014
+    """
+    xp = get_namespace(X)
+    _check_finite_square(X)
+    if not max_cond >= 1:
+        raise ValueError(
+            f"Parameter max_cond must be greater than or equal to 1 "
+            f"(Got {max_cond})"
+        )
+
+    eigvals, eigvecs = xp.linalg.eigh(_symmetrize(X))
+    mu = _cond_lower_bound(eigvals, max_cond)
+    if bool(xp.any(mu <= 0)):
+        raise ValueError(
+            "The projection of at least one matrix is the null matrix: its "
+            "negative eigenvalues dominate its positive ones."
+        )
+    lo = mu[..., None]
+    eigvals = xp.minimum(xp.maximum(eigvals, lo), max_cond * lo)
+    P = eigvecs @ (eigvals[..., None] * ctranspose(eigvecs))
+    return _symmetrize(P)
 
 
 ###############################################################################
