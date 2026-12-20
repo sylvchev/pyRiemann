@@ -2,6 +2,7 @@
 
 from functools import wraps
 import math
+import warnings
 
 from array_api_compat import array_namespace as get_namespace, device as xpd
 
@@ -388,6 +389,7 @@ def nearest_sym_pos_def(X, reg=1e-6):
     nearest_sym_pos_semi_def
     nearest_sym_pos_def_mineig
     nearest_sym_pos_def_cond
+    nearest_sym_pos_def_diag
 
     Notes
     -----
@@ -494,6 +496,7 @@ def nearest_sym_pos_semi_def(X):
     --------
     nearest_sym_pos_def_mineig
     nearest_sym_pos_def_cond
+    nearest_sym_pos_def_diag
 
     Notes
     -----
@@ -573,6 +576,7 @@ def nearest_sym_pos_def_mineig(X, min_eig, Cref=None):
     --------
     nearest_sym_pos_semi_def
     nearest_sym_pos_def_cond
+    nearest_sym_pos_def_diag
 
     Notes
     -----
@@ -713,6 +717,7 @@ def nearest_sym_pos_def_cond(X, max_cond):
     --------
     nearest_sym_pos_semi_def
     nearest_sym_pos_def_mineig
+    nearest_sym_pos_def_diag
 
     Notes
     -----
@@ -744,6 +749,113 @@ def nearest_sym_pos_def_cond(X, max_cond):
     eigvals = xp.minimum(xp.maximum(eigvals, lo), max_cond * lo)
     P = eigvecs @ (eigvals[..., None] * ctranspose(eigvecs))
     return _symmetrize(P)
+
+
+def nearest_sym_pos_def_diag(X, min_eig, tol=1e-8, maxiter=1000):
+    r"""Nearest SPD/HPD matrices with fixed diagonal.
+
+    Correlation and functional connectivity matrices have a unit diagonal,
+    and the diagonal of a covariance matrix holds the channel variances. This
+    function keeps the diagonal and bounds the eigenvalues of the correlation
+    matrix from below. With :math:`\mathbf{W}` the diagonal part of
+    :math:`\mathbf{X}`, it solves:
+
+    .. math::
+        \min_{\mathbf{P}}
+        \| \mathbf{W}^{-1/2} (\mathbf{X} - \mathbf{P}) \mathbf{W}^{-1/2} \|_F
+        \quad \text{s.t.} \quad
+        \mathbf{P} \succeq \delta \mathbf{W}, \quad
+        \operatorname{diag}(\mathbf{P}) = \operatorname{diag}(\mathbf{X})
+
+    The solution is :math:`\mathbf{P} = \mathbf{W}^{1/2} \mathbf{P}_c
+    \mathbf{W}^{1/2}`, where :math:`\mathbf{P}_c` is the nearest matrix, in
+    Frobenius norm, to the correlation matrix
+    :math:`\mathbf{W}^{-1/2} \mathbf{H} \mathbf{W}^{-1/2}` of the symmetric
+    part :math:`\mathbf{H} = (\mathbf{X} + \mathbf{X}^H) / 2`, among matrices
+    with unit diagonal and eigenvalues greater than or equal to
+    :math:`\delta`. For unit-diagonal inputs, :math:`\mathbf{P}` is the nearest
+    correlation matrix [1]_ with a lower bound on eigenvalues. Then
+    :math:`\delta` is dimensionless, and the projection commutes with channel
+    gains: replacing :math:`\mathbf{X}` by :math:`\mathbf{D} \mathbf{X}
+    \mathbf{D}^H` gives :math:`\mathbf{D} \mathbf{P} \mathbf{D}^H`, for any
+    invertible diagonal :math:`\mathbf{D}`.
+
+    Parameters
+    ----------
+    X : ndarray, shape (..., n, n)
+        Square matrices, with strictly positive diagonal.
+    min_eig : float
+        Lower bound :math:`0 < \delta \leq 1` on the eigenvalues of the
+        correlation matrices.
+    tol : float, default=1e-8
+        Tolerance on the diagonal of the correlation matrices, in Euclidean
+        norm relative to :math:`\sqrt{n}`.
+    maxiter : int, default=1000
+        Maximum number of iterations.
+
+    Returns
+    -------
+    P : ndarray, shape (..., n, n)
+        SPD/HPD matrices, with the diagonal of ``X`` up to ``tol``, and
+        correlation eigenvalues greater than or equal to ``min_eig``.
+
+    See Also
+    --------
+    nearest_sym_pos_def_mineig
+    nearest_sym_pos_def_cond
+
+    Notes
+    -----
+    .. versionadded:: 0.13
+
+    :math:`\mathbf{P}_c` is computed by Dykstra's alternating projections [2]_
+    between the matrices with eigenvalues greater than or equal to
+    :math:`\delta` and the matrices with unit diagonal, as in [1]_. The
+    iterate of the first set is returned, so the lower bound always holds.
+    Each iteration costs one eigendecomposition, and the convergence is at
+    best linear.
+
+    References
+    ----------
+    .. [1] `Computing the nearest correlation matrix - a problem from finance
+        <https://doi.org/10.1093/imanum/22.3.329>`_
+        N.J. Higham. IMA Journal of Numerical Analysis, 22(3), 2002
+    .. [2] `A method for finding projections onto the intersection of convex
+        sets in Hilbert spaces
+        <https://doi.org/10.1007/978-1-4613-9940-7_3>`_
+        J.P. Boyle and R.L. Dykstra. Advances in Order Restricted Statistical
+        Inference, Lecture Notes in Statistics 37, Springer, 1986
+    """
+    xp = get_namespace(X)
+    _check_finite_square(X)
+    if not 0 < min_eig <= 1:
+        raise ValueError(
+            f"Parameter min_eig must be in (0, 1] (Got {min_eig})"
+        )
+    H = _symmetrize(X)
+    d = xp.real(xp.linalg.diagonal(H))
+    if not bool(xp.all(d > 0)):
+        raise ValueError("Matrices must have a strictly positive diagonal")
+    s = xp.astype(xp.sqrt(d), H.dtype)
+    C = H / (s[..., :, None] * s[..., None, :])
+    eye = xp.eye(C.shape[-1], dtype=C.dtype, device=xpd(C))
+
+    def floor(eigvals):
+        return xp.clip(eigvals, min_eig, None)
+
+    Y, S = C, xp.zeros_like(C)
+    threshold = tol * math.sqrt(C.shape[-1])
+    for _ in range(maxiter):
+        R = Y - S
+        P = _symmetrize(_matrix_operator(R, floor))
+        S = P - R
+        Y = P - P * eye + eye
+        err = xp.sum(xp.abs(xp.linalg.diagonal(P) - 1) ** 2, axis=-1) ** 0.5
+        if bool(xp.all(err <= threshold)):
+            break
+    else:
+        warnings.warn("Convergence not reached", stacklevel=2)
+    return _symmetrize(s[..., :, None] * P * s[..., None, :])
 
 
 ###############################################################################

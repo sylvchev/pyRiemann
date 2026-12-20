@@ -845,6 +845,7 @@ Base
     nearest_sym_pos_semi_def
     nearest_sym_pos_def_mineig
     nearest_sym_pos_def_cond
+    nearest_sym_pos_def_diag
     ddexpm
     ddlogm
 

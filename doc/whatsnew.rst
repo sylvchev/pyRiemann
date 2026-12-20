@@ -14,8 +14,10 @@ v0.13.dev
   Frobenius projection onto SPSD/HPSD matrices, and two well-posed nearest
   SPD/HPD projections: :func:`pyriemann.geometry.base.nearest_sym_pos_def_mineig`,
   with a lower bound on eigenvalues (optionally relative to a reference
-  matrix), and :func:`pyriemann.geometry.base.nearest_sym_pos_def_cond`,
-  with an upper bound on condition number.
+  matrix), :func:`pyriemann.geometry.base.nearest_sym_pos_def_cond`,
+  with an upper bound on condition number, and
+  :func:`pyriemann.geometry.base.nearest_sym_pos_def_diag`, with a fixed
+  diagonal and a lower bound on the eigenvalues of the correlation matrix.
   :pr:`XXX` by :user:`sylvchev`
 
 - Correct medians for identical matrices.

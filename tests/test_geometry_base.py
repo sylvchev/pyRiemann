@@ -8,7 +8,7 @@ import pytest
 from pytest import approx
 from scipy.linalg import eigvalsh
 
-from conftest import assert_array_almost_equal
+from conftest import assert_array_almost_equal, to_backend
 from pyriemann.geometry.base import (
     ctranspose,
     _eigvalsh,
@@ -21,6 +21,7 @@ from pyriemann.geometry.base import (
     nearest_sym_pos_semi_def,
     nearest_sym_pos_def_mineig,
     nearest_sym_pos_def_cond,
+    nearest_sym_pos_def_diag,
     _symmetrize,
     _first_divided_difference,
     ddexpm,
@@ -135,6 +136,9 @@ def test_funm_error():
     ),
     pytest.param(
         partial(nearest_sym_pos_def_cond, max_cond=1e3), id="cond"
+    ),
+    pytest.param(
+        partial(nearest_sym_pos_def_diag, min_eig=1e-3), id="diag"
     ),
 ])
 def test_funm_broadcasting(funm, get_mats):
@@ -450,6 +454,115 @@ def test_nearest_sym_pos_def_cond_feasible(get_mats, kind):
     )
 
 
+def _offdiag_amplified(get_mats, n_matrices, n_dim, kind):
+    """Matrices with positive diagonal, off-diagonal part amplified"""
+    C = get_mats(n_matrices, n_dim, kind)
+    xp = get_namespace(C)
+    eye = xp.eye(n_dim, dtype=C.dtype, device=device(C))
+    return 3 * C - 2 * C * eye
+
+
+def _whiten_diag(P, d):
+    """Correlation-like matrices D^{-1/2} P D^{-1/2} for a diagonal d"""
+    xp = get_namespace(P)
+    s = xp.sqrt(d)
+    return P / (s[..., :, None] * s[..., None, :])
+
+
+@pytest.mark.parametrize("kind", ["spd", "hpd"])
+@pytest.mark.parametrize("min_eig", [1e-3, 0.3])
+def test_nearest_sym_pos_def_diag(get_mats, kind, min_eig):
+    """Diagonal kept, floor on the whitened eigenvalues, gain equivariance"""
+    n_matrices = 5
+    X = _offdiag_amplified(get_mats, n_matrices, n_channels, kind)
+    xp = get_namespace(X)
+    d = xp.real(xp.linalg.diagonal(X))
+    assert bool(xp.any(_min_eigvals(X) < 0))
+    P = nearest_sym_pos_def_diag(X, min_eig, tol=1e-12)
+    assert P.shape == X.shape
+    assert is_hermitian(P)
+    assert is_pos_def(P)
+    assert_array_almost_equal(xp.linalg.diagonal(P), d, decimal=10)
+    assert bool(xp.all(_min_eigvals(_whiten_diag(P, d)) >= min_eig - 1e-10))
+
+    # channel gains, with signs: X -> D X D gives P -> D P D
+    rs = np.random.RandomState(42)
+    g = rs.uniform(0.5, 2, n_channels) * rs.choice([-1, 1], n_channels)
+    g = xp.asarray(g, dtype=X.dtype, device=device(X))
+    DXD = g[:, None] * X * g[None, :]
+    assert_array_almost_equal(
+        nearest_sym_pos_def_diag(DXD, min_eig, tol=1e-12),
+        g[:, None] * P * g[None, :],
+        decimal=8,
+    )
+
+    # idempotence
+    assert_array_almost_equal(
+        nearest_sym_pos_def_diag(P, min_eig), P, decimal=8
+    )
+
+
+@pytest.mark.parametrize("a", [1.5, -2., 0.3, 1.5 * np.exp(0.7j)])
+def test_nearest_sym_pos_def_diag_2x2(backend, a):
+    """Closed form for 2x2 unit-diagonal matrices: clip the coefficient"""
+    min_eig = 0.2
+    X = np.array([[1, a], [np.conj(a), 1]])
+    b = a * min(1, (1 - min_eig) / abs(a))
+    expected = np.array([[1, b], [np.conj(b), 1]])
+    P = nearest_sym_pos_def_diag(to_backend(X, backend), min_eig, tol=1e-12)
+    assert_array_almost_equal(P, to_backend(expected, backend), decimal=10)
+
+
+@pytest.mark.numpy_only
+@pytest.mark.parametrize("min_eig", [1e-3, 0.2])
+def test_nearest_sym_pos_def_diag_optimality(get_mats, min_eig):
+    """Compare to the dual solution P = P_delta(C + Diag(theta))"""
+    from scipy.optimize import minimize
+
+    n_dim = 5
+    X = _offdiag_amplified(get_mats, 1, n_dim, "spd")[0]
+    C = _whiten_diag(X, np.diag(X))
+    Cs = C - min_eig * np.eye(n_dim)
+
+    def dual(theta):
+        evals, evecs = np.linalg.eigh(Cs + np.diag(theta))
+        Pp = (evecs * np.maximum(evals, 0)) @ evecs.T
+        return (
+            0.5 * np.sum(np.maximum(evals, 0) ** 2)
+            - (1 - min_eig) * np.sum(theta),
+            np.diag(Pp) - (1 - min_eig),
+        )
+
+    res = minimize(
+        dual, np.zeros(n_dim), jac=True, method="BFGS",
+        options={"gtol": 1e-12, "maxiter": 10000},
+    )
+    evals, evecs = np.linalg.eigh(Cs + np.diag(res.x))
+    expected = (evecs * np.maximum(evals, 0)) @ evecs.T \
+        + min_eig * np.eye(n_dim)
+    P = nearest_sym_pos_def_diag(C, min_eig, tol=1e-12, maxiter=100000)
+    assert_array_almost_equal(P, expected, decimal=6)
+
+
+@pytest.mark.parametrize("kind", ["spd", "hpd"])
+def test_nearest_sym_pos_def_diag_feasible(get_mats, kind):
+    """Matrices already satisfying the floor are left unchanged"""
+    X = get_mats(5, n_channels, kind)
+    xp = get_namespace(X)
+    min_eig = 0.5 * float(xp.min(
+        _min_eigvals(_whiten_diag(X, xp.real(xp.linalg.diagonal(X))))
+    ))
+    assert_array_almost_equal(
+        nearest_sym_pos_def_diag(X, min_eig), X, decimal=10
+    )
+
+
+def test_nearest_sym_pos_def_diag_warning(get_mats):
+    X = _offdiag_amplified(get_mats, 3, n_channels, "spd")
+    with pytest.warns(UserWarning, match="Convergence not reached"):
+        nearest_sym_pos_def_diag(X, 0.3, tol=1e-15, maxiter=1)
+
+
 def test_nearest_sym_pos_def_errors(get_mats):
     X = get_mats(3, n_channels, "spd")
     with pytest.raises(ValueError):
@@ -462,6 +575,12 @@ def test_nearest_sym_pos_def_errors(get_mats):
         nearest_sym_pos_def_cond(-X, 10)
     with pytest.raises(ValueError):
         nearest_sym_pos_semi_def(X[..., :2])
+    with pytest.raises(ValueError):
+        nearest_sym_pos_def_diag(X, 0)
+    with pytest.raises(ValueError):
+        nearest_sym_pos_def_diag(X, 1.5)
+    with pytest.raises(ValueError):
+        nearest_sym_pos_def_diag(-X, 0.1)
 
 
 @pytest.mark.parametrize("kind", ["spd", "hpd"])
