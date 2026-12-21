@@ -112,3 +112,34 @@ def test_rjd_deprecation(get_mats):
         rjd(get_mats(3, 2, "spd"))
         assert len(w) >= 1
         assert issubclass(w[-1].category, DeprecationWarning)
+
+
+@pytest.mark.parametrize("algo", [jade, ajd_pham, uwedge])
+def test_ajd_callback_iterates(algo, get_mats):
+    """The callback gets each iterate and the value compared to eps"""
+    X = get_mats(10, 3, "spd")
+    calls = []
+
+    def callback(V, crit):
+        calls.append((V, float(crit)))
+
+    with pytest.warns(UserWarning, match="Convergence not reached"):
+        V, _ = algo(X, eps=0, n_iter_max=4, callback=callback)
+    assert len(calls) == 4
+    assert calls[-1][0] == approx(V)
+    assert calls[0][0] is not calls[1][0]
+
+
+@pytest.mark.parametrize("algo", [ajd_pham, uwedge])
+def test_ajd_callback_stop_rule(algo, get_mats):
+    """A run with eps stops at the first iterate whose criterion is below"""
+    X = get_mats(10, 3, "spd")
+    calls = []
+    with pytest.warns(UserWarning, match="Convergence not reached"):
+        algo(X, eps=0, n_iter_max=30, callback=lambda V, c: calls.append(
+            (V, float(c))))
+    crits = [c for _, c in calls]
+    eps = crits[3] * 1.0001
+    k = next(i for i, c in enumerate(crits) if c < eps)
+    V, _ = algo(X, eps=eps, n_iter_max=30)
+    assert V == approx(calls[k][0])

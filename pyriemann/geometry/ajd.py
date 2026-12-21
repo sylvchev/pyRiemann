@@ -21,7 +21,7 @@ def _reshape_output(X, n1, n2, xp):
     return xp.permute_dims(xp.reshape(X, (n1, n2, n1)), (1, 0, 2))
 
 
-def jade(X, *, init=None, eps=1e-8, n_iter_max=100):
+def jade(X, *, init=None, eps=1e-8, n_iter_max=100, callback=None):
     """Approximate joint diagonalization based on JADE.
 
     This is an implementation of the orthogonal AJD algorithm [1]_: joint
@@ -42,6 +42,11 @@ def jade(X, *, init=None, eps=1e-8, n_iter_max=100):
         Tolerance for stopping criterion.
     n_iter_max : int, default=100
         The maximum number of iterations to reach convergence.
+    callback : None | callable, default=None
+        Function called after each iteration with the current diagonalizer,
+        the one returned if the iteration stopped there, and the largest
+        sine of the Jacobi angles of the sweep, which stops when it is not
+        above ``eps``.
 
     Returns
     -------
@@ -84,6 +89,7 @@ def jade(X, *, init=None, eps=1e-8, n_iter_max=100):
 
     for _ in range(n_iter_max):
         crit = False
+        s_max = 0.0
         for p in range(n):
             for q in range(p + 1, n):
                 Ip = _arange(p, n_matrices_x_n, n)
@@ -98,6 +104,8 @@ def jade(X, *, init=None, eps=1e-8, n_iter_max=100):
                 c = xp.cos(theta)
                 s = xp.sin(theta)
                 crit = crit | (xp.abs(s) > eps)
+                if callback is not None:
+                    s_max = max(s_max, float(xp.abs(s)))
 
                 # update of A and V matrices
                 if xp.abs(s) > eps:
@@ -113,6 +121,8 @@ def jade(X, *, init=None, eps=1e-8, n_iter_max=100):
                     V[:, p] = c * V[:, p] + s * V[:, q]
                     V[:, q] = c * V[:, q] - s * tmp
 
+        if callback is not None:
+            callback(xp.asarray(V.mT, copy=True), s_max)
         if not crit:
             break
     else:
@@ -130,7 +140,8 @@ def rjd(X, *, init=None, eps=1e-8, n_iter_max=100):
     return jade(X, init=init, eps=eps, n_iter_max=n_iter_max)
 
 
-def ajd_pham(X, *, init=None, eps=1e-6, n_iter_max=20, sample_weight=None):
+def ajd_pham(X, *, init=None, eps=1e-6, n_iter_max=20, sample_weight=None,
+             callback=None):
     """Approximate joint diagonalization based on Pham's algorithm.
 
     This is a direct implementation of the AJD algorithm [1]_, optimizing a
@@ -153,6 +164,11 @@ def ajd_pham(X, *, init=None, eps=1e-6, n_iter_max=20, sample_weight=None):
         If None, it uses equal weights.
 
         .. versionadded:: 0.2.7
+    callback : None | callable, default=None
+        Function called after each iteration with the current diagonalizer,
+        the one returned if the iteration stopped there, and the
+        criterion divided by ``n * (n - 1)``, which stops when it is below
+        ``eps``.
 
     Returns
     -------
@@ -250,6 +266,8 @@ def ajd_pham(X, *, init=None, eps=1e-6, n_iter_max=20, sample_weight=None):
                 A[:, Ij] = tmp[..., 1]
                 V[[ii, jj], :] = tau @ V[[ii, jj], :]
 
+        if callback is not None:
+            callback(xp.asarray(V, copy=True), crit / max(n * (n - 1), 1))
         if crit < epsilon:
             break
     else:
@@ -259,7 +277,7 @@ def ajd_pham(X, *, init=None, eps=1e-6, n_iter_max=20, sample_weight=None):
     return V, D
 
 
-def uwedge(X, *, init=None, eps=1e-7, n_iter_max=100):
+def uwedge(X, *, init=None, eps=1e-7, n_iter_max=100, callback=None):
     """Approximate joint diagonalization based on UWEDGE.
 
     This is an implementation of the AJD algorithm [1]_ [2]_: uniformly
@@ -276,6 +294,11 @@ def uwedge(X, *, init=None, eps=1e-7, n_iter_max=100):
         Tolerance for stoping criterion.
     n_iter_max : int, default=100
         The maximum number of iterations to reach convergence.
+    callback : None | callable, default=None
+        Function called after each iteration with the current diagonalizer,
+        the one returned if the iteration stopped there, and the
+        absolute change of the off-diagonal energy, which stops when it is
+        below ``eps``.
 
     Returns
     -------
@@ -355,6 +378,8 @@ def uwedge(X, *, init=None, eps=1e-7, n_iter_max=100):
             Ms[:, Il] = V @ M[:, Il] @ V.mT
             Rs[:, k] = xp.linalg.diagonal(Ms[:, Il])
         crit_new = xp.sum(Ms ** 2) - xp.sum(Rs ** 2)
+        if callback is not None:
+            callback(xp.asarray(V, copy=True), xp.abs(crit_new - crit))
 
         if xp.abs(crit_new - crit) < eps:
             break
