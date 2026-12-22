@@ -127,7 +127,10 @@ def test_ajd_callback_iterates(algo, get_mats):
         V, _ = algo(X, eps=0, n_iter_max=4, callback=callback)
     assert len(calls) == 4
     assert calls[-1][0] == approx(V)
-    assert calls[0][0] is not calls[1][0]
+    # copies: V is updated in place
+    with pytest.warns(UserWarning, match="Convergence not reached"):
+        V1, _ = algo(X, eps=0, n_iter_max=1)
+    assert calls[0][0] == approx(V1)
 
 
 @pytest.mark.parametrize("algo", [ajd_pham, uwedge])

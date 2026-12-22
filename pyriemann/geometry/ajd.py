@@ -43,10 +43,10 @@ def jade(X, *, init=None, eps=1e-8, n_iter_max=100, callback=None):
     n_iter_max : int, default=100
         The maximum number of iterations to reach convergence.
     callback : None | callable, default=None
-        Function called after each iteration with the current diagonalizer,
-        the one returned if the iteration stopped there, and the largest
-        sine of the Jacobi angles of the sweep, which stops when it is not
-        above ``eps``.
+        Function called after each sweep with the current diagonalizer and
+        the largest sine of the Jacobi angles of the sweep. jade stops when
+        it is not above ``eps``, without applying the rotations of the
+        sweep: it then returns the diagonalizer of the previous call.
 
     Returns
     -------
