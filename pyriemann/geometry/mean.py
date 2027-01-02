@@ -1416,6 +1416,21 @@ def _get_masks_from_nan(X):
     return [_get_mask_from_nan(x) for x in X]
 
 
+def _get_masked_logs(M, groups):
+    """Logarithms of masked matrices, whitened by masked M, and masked cost.
+
+    Each group contains masks of the same size, masked matrices and weights.
+    """
+    xp = get_namespace(M)
+    logs, cost = [], 0
+    for U, UXU, w in groups:
+        Mm12 = invsqrtm(ctranspose(U) @ M @ U)
+        L = logm(Mm12 @ UXU @ Mm12)
+        logs.append((Mm12, L))
+        cost += w @ xp.linalg.matrix_norm(L, ord="fro") ** 2 / 2
+    return logs, cost
+
+
 @_vectorize_nd(n_axes=3)
 def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
                        sample_weight=None):
@@ -1512,17 +1527,7 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
         UXU = ctranspose(U) @ xp.take(X, idx, axis=0) @ U
         groups.append((U, UXU, xp.take(sample_weight, idx, axis=0)))
 
-    def masked_logs(M):
-        """Logarithms of masked X, whitened by masked M, and masked cost"""
-        logs, cost = [], 0
-        for U, UXU, w in groups:
-            Mm12 = invsqrtm(ctranspose(U) @ M @ U)
-            L = logm(Mm12 @ UXU @ Mm12)
-            logs.append((Mm12, L))
-            cost += w @ xp.linalg.matrix_norm(L, ord="fro") ** 2 / 2
-        return logs, float(cost)
-
-    logs, cost = masked_logs(M)
+    logs, cost = _get_masked_logs(M, groups)
     eps = xp.finfo(X.dtype).eps
     step, crit, grad_prev = 1.0, np.inf, None
     for _ in range(maxiter):
@@ -1533,7 +1538,7 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
         for (U, _, w), (Mm12, L) in zip(groups, logs):
             P = M12 @ U @ Mm12
             W = W + xp.tensordot(w, P @ L @ ctranspose(P), axes=([0], [0]))
-        grad = float(xp.linalg.matrix_norm(W, ord="fro"))
+        grad = xp.linalg.matrix_norm(W, ord="fro")
         # the gradient norm, the length of a unit step, shrinks by rho per
         # iteration of a linear convergence: the distance left to the mean
         # is about rho / (1 - rho) times it
@@ -1552,7 +1557,7 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
         step = min(1.0, 2 * step)
         for _ in range(50):
             Mnew = M12 @ expm(step * W) @ M12
-            logs_new, cost_new = masked_logs(Mnew)
+            logs_new, cost_new = _get_masked_logs(Mnew, groups)
             if cost_new <= cost - 1e-4 * step * grad**2 + 1e3 * eps * cost:
                 break
             step /= 2
