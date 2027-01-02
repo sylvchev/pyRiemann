@@ -1432,7 +1432,7 @@ def _get_masked_logs(M, groups):
 
 
 @_vectorize_nd(n_axes=3)
-def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
+def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=500, init=None,
                        sample_weight=None):
     r"""Masked Riemannian mean of SPD/HPD matrices.
 
@@ -1464,7 +1464,7 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
         its ratio to the previous norm: the distance left to the mean by a
         linear convergence of rate rho, slow when some coefficients of the
         matrices are rarely observed. It is invariant to the scale of matrices.
-    maxiter : int, default=1000
+    maxiter : int, default=500
         Maximum number of iterations.
     init : None | ndarray, shape (n, n), default=None
         A SPD/HPD matrix used to initialize the gradient descent.
@@ -1573,8 +1573,7 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
 
 
 @_vectorize_nd(n_axes=3)
-def nanmean_riemann(X, tol=1e-8, maxiter=1000, init=None,
-                    sample_weight=None):
+def nanmean_riemann(X, tol=1e-8, maxiter=500, init=None, sample_weight=None):
     """Riemannian NaN-mean of SPD/HPD matrices.
 
     The Riemannian NaN-mean is the masked Riemannian mean applied to SPD/HPD
@@ -1586,7 +1585,7 @@ def nanmean_riemann(X, tol=1e-8, maxiter=1000, init=None,
         Set of SPD/HPD matrices, corrupted by symmetric NaN values [1]_.
     tol : float, default=1e-8
         Tolerance to stop the gradient descent.
-    maxiter : int, default=1000
+    maxiter : int, default=500
         Maximum number of iterations.
     init : None | ndarray, shape (n, n), default=None
         A SPD/HPD matrix used to initialize the gradient descent.
