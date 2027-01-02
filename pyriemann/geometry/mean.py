@@ -1422,9 +1422,9 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
     r"""Masked Riemannian mean of SPD/HPD matrices.
 
     Given masks defined as semi-orthogonal matrices :math:`\mathbf{U}_i`,
-    the masked Riemannian mean of SPD/HPD matrices minimizes the sum of
-    squared affine-invariant Riemannian distances between masked SPD/HPD
-    matrices and the masked mean [1]_:
+    the masked Riemannian mean of SPD/HPD matrices :math:`\mathbf{X}_i`
+    minimizes the sum of squared affine-invariant Riemannian distances between
+    masked SPD/HPD matrices and the masked mean [1]_:
 
     .. math::
          \arg \min_{\mathbf{M}} \sum_i w_i \ d_R (
@@ -1447,8 +1447,8 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
         Tolerance to stop the gradient descent, on the affine-invariant norm
         of the Riemannian gradient multiplied by rho / (1 - rho), with rho
         its ratio to the previous norm: the distance left to the mean by a
-        linear convergence of rate rho, slow when pairs of channels are
-        rarely observed together. It is invariant to the scale of matrices.
+        linear convergence of rate rho, slow when some coefficients of the
+        matrices are rarely observed. It is invariant to the scale of matrices.
     maxiter : int, default=1000
         Maximum number of iterations.
     init : None | ndarray, shape (n, n), default=None
@@ -1472,7 +1472,7 @@ def maskedmean_riemann(X, masks, *, tol=1e-8, maxiter=1000, init=None,
     .. versionchanged:: 0.13
         Correct the gradient, add a backtracking line search, use a
         stopping criterion invariant to the scale of matrices and corrected
-        for slow convergences, and change default maxiter from 100 to 1000.
+        for slow convergences, and change default value of ``maxiter``.
 
     See Also
     --------
@@ -1585,8 +1585,8 @@ def nanmean_riemann(X, tol=1e-8, maxiter=1000, init=None,
         Maximum number of iterations.
     init : None | ndarray, shape (n, n), default=None
         A SPD/HPD matrix used to initialize the gradient descent.
-        If None, the diagonal matrix of the Euclidean NaN-means of variances
-        is used.
+        If None, the diagonal matrix of the Euclidean NaN-mean of diagonal
+        elements is used.
     sample_weight : None | ndarray, shape (n_matrices,), default=None
         Weights for each matrix. If None, it uses equal weights.
 
@@ -1604,7 +1604,7 @@ def nanmean_riemann(X, tol=1e-8, maxiter=1000, init=None,
         Add support for NumPy and PyTorch.
     .. versionchanged:: 0.13
         Change default initialization, so that it is always SPD/HPD, and
-        default maxiter from 100 to 1000.
+        default value of ``maxiter``.
 
     See Also
     --------
