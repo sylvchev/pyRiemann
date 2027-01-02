@@ -3,7 +3,7 @@
 import warnings
 
 from array_api_compat import array_namespace as get_namespace, device as xpd
-from array_api_extra import nan_to_num
+from array_api_extra import create_diagonal, nan_to_num
 import numpy as np
 
 from ._backend import diag_indices, nanmean, tril_indices
