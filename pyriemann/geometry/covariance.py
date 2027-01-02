@@ -114,7 +114,7 @@ def _tyl(X, **kwds):
     return covariance_mest(X, "tyl", **kwds)
 
 
-def covariance_mest(X, m_estimator, *, init=None, tol=10e-3, n_iter_max=50,
+def covariance_mest(X, m_estimator, *, init=None, tol=1e-2, n_iter_max=50,
                     assume_centered=False, q=0.9, nu=5, norm="trace"):
     r"""Robust M-estimators.
 
@@ -144,7 +144,7 @@ def covariance_mest(X, m_estimator, *, init=None, tol=10e-3, n_iter_max=50,
     init : None | ndarray, shape (n_channels, n_channels), default=None
         A matrix used to initialize the algorithm.
         If None, the sample covariance matrix is used.
-    tol : float, default=10e-3
+    tol : float, default=1e-2
         The tolerance to stop the fixed point estimation.
     n_iter_max : int, default=50
         The maximum number of iterations.
@@ -734,7 +734,14 @@ def cross_spectrum(X, window=128, overlap=0.75, fmin=None, fmax=None, fs=None):
     xp, dev = get_namespace(X), xpd(X)
     n_times = X.shape[-1]
     n_freqs = int(window / 2) + 1  # X real signal => compute half-spectrum
-    step = int((1.0 - overlap) * window)
+    # round off the floating-point error before truncating, as
+    # (1.0 - 0.8) * 100 is 19.999999999999996
+    step = int(round((1.0 - overlap) * window, 8))
+    if step < 1:
+        raise ValueError(
+            f"Value overlap is too high for window={window}, "
+            "windows must be at least one sample apart"
+        )
     n_windows = int((n_times - window) / step + 1)
     win = hann_window(window, like=X)
 
